@@ -42,6 +42,10 @@ function answerFor(buf: Buffer): string {
   const starts = new Int32Array(capacity);
   const lengths = new Int32Array(capacity);
   const counts = new Int32Array(capacity); // zero marks an empty slot
+  // A word of at most six letters also packs into one base-27 number
+  // (27^6 fits an int32), so a repeat of a short word is recognised by
+  // that number alone, with no walk over its bytes in the buffer.
+  const packs = new Int32Array(capacity);
 
   const n = buf.length;
   let i = 0;
@@ -54,10 +58,12 @@ function answerFor(buf: Buffer): string {
     // One word: run to its end while folding its bytes into the hash.
     const start = i;
     let hash = 2166136261;
+    let pack = 0;
     while (i < n) {
       const b = buf[i];
       if (b < 97 || b > 122) break;
       hash = Math.imul(hash ^ b, 16777619);
+      if (i - start < 6) pack = pack * 27 + (b - 96);
       i++;
     }
     const len = i - start;
@@ -71,16 +77,20 @@ function answerFor(buf: Buffer): string {
       if (seen === 0) {
         starts[slot] = start;
         lengths[slot] = len;
+        packs[slot] = pack;
         counts[slot] = 1;
         break;
       }
       if (lengths[slot] === len) {
-        const other = starts[slot];
-        let same = true;
-        for (let k = 0; k < len; k++) {
-          if (buf[other + k] !== buf[start + k]) {
-            same = false;
-            break;
+        let same = len <= 6 && packs[slot] === pack;
+        if (len > 6) {
+          const other = starts[slot];
+          same = true;
+          for (let k = 0; k < len; k++) {
+            if (buf[other + k] !== buf[start + k]) {
+              same = false;
+              break;
+            }
           }
         }
         if (same) {
